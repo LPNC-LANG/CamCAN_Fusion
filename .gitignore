@@ -1,0 +1,24 @@
+*.nii
+*.nii.gz
+*.fif
+*.tck
+*.npy
+*.xlsx
+*.png
+*.pkl
+*.csv
+*.txt
+
+# These files are too large for git
+*.mat
+*.pdf
+*.asv
+*.svg
+
+# These are added manually to github or zenodo
+data
+output
+
+.vscode
+.Rhistory
+.RData
