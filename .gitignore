@@ -11,13 +11,14 @@
 
 # These files are too large for git
 *.mat
-*.pdf
 *.asv
 *.svg
 
 # These are added manually to github or zenodo
 data
-output
+output/nigsp_subjects
+output/nigsp_summary
+output/TCK
 
 .vscode
 .Rhistory

@@ -482,7 +482,8 @@ fitted_df_cutoff <- fitted_df[[1]]
 derv_save_cutoff <- derv_save[[1]]
 
 
-# FIGURE 2A ----
+
+# Plot Harmonic & Temporal diversity ----
 df_plot <- cbind(Age_Cog = final_harmonic_diversity$Age_Cog, 
                  entropy = scale(fitted_df_harmonic_diversity),
                  entropy_time = scale(fitted_df_temporal_diversity)
@@ -540,7 +541,8 @@ df_plot %>%
   # geom_segment(aes(x = derv_save_cutoff$Age_Cog[1], xend = derv_save_cutoff$Age_Cog[nrow(derv_save_cutoff)], y = max(df_plot[,2:3]) * 1.15, yend = max(df_plot[,2:3]) * 1.15), 
                # color = "#08519C", size = 2)
 
-# Eigenvec -----
+
+# Plot Eigenvec -----
 # Load the harmonic components for each subject
 eigenvec <- rio::import("./nigsp_summary/eigenvec_aligned.csv")[-1,-1] %>%
   dplyr::mutate(V2 = substring(V2, 5))
@@ -631,7 +633,7 @@ for (k in seq(0,3)){
   ggsave(paste0("./nigsp_summary/plots/structural_harmonics_k", k + 1, label, ".png"))
 }
 
-# First 10 Harmonics in the space domain ----
+# Plot first 10 Harmonics in the space domain ----
 integrative_10_harmonics <- rio::import("./nigsp_summary/integrative_10_harmonics.csv")[-1,-1] %>% 
   dplyr::mutate(V2 = substring(V2, 5))
 colnames(integrative_10_harmonics) <- c("Observations", rep(HCP_composition$Region))
@@ -686,6 +688,7 @@ ggplot() +
   scale_fill_distiller(palette = "RdBu")
 
 
+
 # SDI -----
 # Load the structure-function decoupling index
 sdi <- rio::import("./nigsp_summary/sdi_masked.csv")[-1,-1] %>% 
@@ -694,13 +697,13 @@ colnames(sdi) <- c("Observations", HCP_composition$Region)
 
 # Merge with demo and cog_data
 final_sdi_df <- merge(demo, sdi, by = "Observations")
-write.csv(final_sdi_df, "../Neurocognitive_analysis/dataset_for_pls_sdi.csv")
+# write.csv(final_sdi_df, "../Neurocognitive_analysis/dataset_for_pls_sdi.csv")
 
 
-# Whole-brain SDI effect
+# Whole-brain SDI effect ----
 whole_brain_final_sdi_df <- final_sdi_df %>% 
   rowwise() %>% 
-  mutate(whole_brain = mean(c_across(L_V1:R_p24), na.rm = TRUE)) %>% 
+  dplyr::mutate(whole_brain = mean(c_across(L_V1:R_p24), na.rm = TRUE)) %>% 
   ungroup() %>% 
   as.data.frame()
 
@@ -770,7 +773,7 @@ lapply(
   FUN = main_plotting_function,
   ignore_no_first_col = 16,
   dataset = new_df,
-  save_dir = "GAM/sdi/plots",
+  save_dir = "GAM/sdi/plots/all",
   save_label = "sdi"
 )
 
@@ -781,7 +784,7 @@ age_of_inflection_unlisted <- do.call(rbind, age_of_inflection) %>% as.data.fram
 sign_results <- results %>% cbind(., V1 = sign_unlisted$V1, V2 = ushape_unlisted$V1, Age_onset = age_of_onset_unlisted$Age_Cog, Age_inflection = age_of_inflection_unlisted$Age_Cog) %>%
   mutate(signed_partial_R2 = partial_R2*V1) %>% arrange(desc(partial_R2))
 
-write.csv(sign_results, "./GAM/sdi/sdi_age_effect.csv")
+# write.csv(sign_results, "./GAM/sdi/sdi_age_effect.csv")
 sign_results <- rio::import("./GAM/sdi/sdi_age_effect.csv")[,-1]
 
 atlas <- ggsegGlasser::glasser %>%
@@ -808,13 +811,56 @@ ggplot() +
   labs(fill = "Signed partial R²") +
   scale_fill_distiller(palette = "RdBu", breaks = seq(-0.05, 0.08, 0.03), limits = c(-0.05, 0.08))
 
-ggsave("./GAM/sdi/sdi_age_effect.png")
+ggsave("./GAM/sdi/plots/all/sdi_age_effect.png")
 
-# Perform clustering
+# Tables for the nonlinear and linear trajectories ----
+
+HCP_coords <- rio::import("../../ATLAS/HCPex_CAB_NP/HCP-MMP1_MNI_coord.csv")[, c(2, 4:5, 7, 10:13)] %>% as.data.frame()
+HCP_coords$region[HCP_coords$region == "H"] <- "Hipp"
+
+sign_results <- rio::import("./GAM/sdi/sdi_age_effect.csv")[,-1]
+results_prep <- sign_results %>% mutate(
+  new_label = gsub("\\.", "-", element),
+  LR = substring(element, 1, 1),
+  region = substring(new_label, 3)
+)
+
+HCP_composition <- rio::import("../data/atlas/Glasser360_RSN_composition.csv")[,2:3] %>% as.data.frame()
+colnames(HCP_composition) <- c("element", "network")
+results_merge <- left_join(results_prep, HCP_coords, by = c("region", "LR")) %>% 
+  left_join(., HCP_composition, by = "element")
+
+# write.csv(results_merge %>% dplyr::filter(V2 != "u"), "./GAM/sdi/sdi_age_effect_for_ridgeline.csv")
+
+library(knitr)
+library(kableExtra)
+
+# Create and display the kable table
+table_html <- results_merge %>% head(10) %>% arrange(desc(signed_partial_R2)) %>% 
+  dplyr::select(element, Age_onset, Age_inflection, F_value, edf, signed_partial_R2, `P_value (FDR)`, cortex, network) %>%
+  kable(
+    format = "html",
+    digits = 2,
+    col.names = c("Region", "Age of onset\n (1st derivative)", "Age of inflection\n in the trajectory (2nd derivative)", "F (age)", "edf", "signed partial R2", "pFDR (q < 0.05)", "Location", "Network")
+  ) %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed", "responsive")
+  ) %>%
+  add_header_above(c(" " = 1, "Age-related changes in SDI" = 8)) %>%
+  row_spec(0, bold = TRUE) %>%
+  print()
+
+
+# Analyze the type of trajectories ----
+sign_results <- rio::import("./GAM/sdi/sdi_age_effect.csv")[,-1]
 sign_results[is.na(sign_results)] <- 0
 sign_results$cluster <- ifelse(sign_results$V2 == "u", "u", 
                                ifelse(sign_results$Age_inflection > 0 | sign_results$Age_onset >= 45, 1, -1)
-)
+) # U-shaped, 1 = Non-linear, -1 = Linear
+
+test <-  sign_results %>% 
+  dplyr::filter(partial_R2 >= 0.01) %>% 
+  dplyr::filter(cluster == -1)
 visu <- function(idx, label){
   atlas <- ggsegGlasser::glasser %>%
     as.data.frame() %>%
@@ -866,18 +912,22 @@ visu <- function(idx, label){
 }
 
 visu(1, "Nonlinear trajectories with an inflection point in midlife")
+ggsave("./GAM/sdi/plots/non_linear_shape_sdi_age_effect.png")
 visu(-1, "Linear trajectories with an onset in early adulthood")
+ggsave("./GAM/sdi/plots/linear_shape_sdi_age_effect.png")
 visu("u", "U-shape trajectories with an inflection point in midlife")
+ggsave("./GAM/sdi/plots/u_shape_sdi_age_effect.png")
 
-# For plotting sdi onto a brain surface
-tmp <- data.frame(element = HCP_composition$element)
-neurosynth <- left_join(tmp, sign_results %>% dplyr::filter(V2 == "u"),
+# For inspecting the whiter matter tracts traversing the 'u' regions
+# See the /output/TCK folder
+tmp <- data.frame(element = HCP_composition$Region)
+nii <- left_join(tmp, sign_results %>% dplyr::filter(V2 == "u"),
                         by = "element")
-neurosynth[is.na(neurosynth)] <- 0
-neurosynth$signed_partial_R2[neurosynth$signed_partial_R2 != 0] <- 1
-write.csv(neurosynth, "./sdi_for_nii.csv")
+nii[is.na(nii)] <- 0
+nii$signed_partial_R2[nii$signed_partial_R2 != 0] <- 1
+write.csv(nii, "./GAM/sdi/sdi_for_nii.csv")
 
-# Examine U-shape Trajectories
+# Examine U-shape Trajectories ----
 u_shape <- cbind(
   final_sdi_df[, 1:16],
   final_sdi_df %>% dplyr::select(any_of((sign_results %>% dplyr::filter(V2 == "u"))$element))
@@ -918,7 +968,7 @@ ushape_unlisted <- do.call(rbind, ushape) %>% as.data.frame()
 age_of_onset_unlisted <- do.call(rbind, age_of_onset) %>% as.data.frame()
 age_of_inflection_unlisted <- do.call(rbind, age_of_inflection) %>% as.data.frame()
 sign_results <- results %>% cbind(., V1 = sign_unlisted$V1, V2 = ushape_unlisted$V1, Age_onset = age_of_onset_unlisted$Age_Cog, Age_inflection = age_of_inflection_unlisted$Age_Cog) %>%
-  mutate(signed_partial_R2 = partial_R2*V1) %>% arrange(desc(partial_R2))
+  mutate(signed_partial_R2 = partial_R2*V1)
 
 # Plot
 region_order <- c("L_24dd",
@@ -935,12 +985,12 @@ df_plot <- cbind(
   L_55b = fitted_df[[4]]
 ) %>% 
   as.data.frame() %>% 
-  pivot_longer(colnames(.)[2:ncol(.)], names_to = "Hub", values_to = "value") %>%
-  mutate(Hub = fct_relevel(Hub, region_order))  # Reorder by predefined levels
+  pivot_longer(colnames(.)[2:ncol(.)], names_to = "Region", values_to = "value") %>%
+  mutate(Region = fct_relevel(Region, region_order))  # Reorder by predefined levels
 
 pal <- c("#AA60C8", "#D69ADE", "#EABDE6", "#FFDFEF")
 
-df_plot %>% ggplot(aes(Age_Cog, value, color = Hub)) +
+df_plot %>% ggplot(aes(Age_Cog, value, color = Region)) +
   geom_hline(yintercept = 0, color = "black", linewidth = 1) +
   geom_jitter(height = 0.05, alpha = 0.025, size = 3) +
   geom_smooth(linewidth = 2, method = "gam", formula = y ~ s(x, k = 3), alpha = .5) +
@@ -954,7 +1004,95 @@ df_plot %>% ggplot(aes(Age_Cog, value, color = Hub)) +
                pal[3], 
                pal[4])
   ) +
-  theme_pubclean(base_size = 16) +
+  theme_pubclean(base_size = 30) +
+  theme(legend.position = "right") +
+  labs(
+    x = "Age (years)",
+    y = "Effect size"
+  )
+
+
+ggsave("./GAM/sdi/plots/u_shape_sdi_trajectory.png")
+
+# Examine the non-linear trajectories ----
+sign_results <- rio::import("./GAM/sdi/sdi_age_effect.csv")[,-1]
+sign_results[is.na(sign_results)] <- 0
+sign_results$cluster <- ifelse(sign_results$V2 == "u", "u", 
+                               ifelse(sign_results$Age_inflection > 0 | sign_results$Age_onset >= 45, 1, -1)
+) # U-shaped, 1 = Non-linear, -1 = Linear
+
+non_linear_shape <- cbind(
+  final_sdi_df[, 1:16],
+  final_sdi_df %>% dplyr::select(any_of((sign_results %>% dplyr::filter(cluster == 1))$element))
+)
+
+# Fit GAM to each region SDI across the lifespan
+results <- data.frame(
+  element = character(),
+  F_value = numeric(),
+  edf = numeric(),
+  P_value = numeric(),
+  partial_R2 = numeric(),
+  stringsAsFactors = FALSE
+)
+
+lapply(X = seq(dim(non_linear_shape)[2] - 16), FUN = fit_gam, ignore_no_first_col = 16, dataset = non_linear_shape)
+results["P_value (FDR)"] <- p.adjust(results[, 4], method = "fdr")
+results <- results %>% dplyr::filter(results$`P_value (FDR)` < .05,
+                                     results$partial_R2>.01)
+
+sign <- list() # for the sign of the trajectory
+ushape <- list()
+fitted_df <- list()
+derv_save <- list()
+age_of_onset <- list() # for the onset of the 1st_deriv
+age_of_inflection <- list() # for the max of the 2nd_derv
+lapply(
+  X = seq(dim(results)[1]),
+  FUN = main_plotting_function,
+  ignore_no_first_col = 16,
+  dataset = non_linear_shape,
+  save_dir = "GAM/sdi/plots/non_linear_shape",
+  save_label = "sdi"
+)
+
+sign_unlisted <- do.call(rbind, sign) %>% as.data.frame()
+ushape_unlisted <- do.call(rbind, ushape) %>% as.data.frame()
+age_of_onset_unlisted <- do.call(rbind, age_of_onset) %>% as.data.frame()
+age_of_inflection_unlisted <- do.call(rbind, age_of_inflection) %>% as.data.frame()
+sign_results <- results %>% cbind(., V1 = sign_unlisted$V1, V2 = ushape_unlisted$V1, Age_onset = age_of_onset_unlisted$Age_Cog, Age_inflection = age_of_inflection_unlisted$Age_Cog) %>%
+  mutate(signed_partial_R2 = partial_R2*V1)
+
+# Plot
+region_order <- c("R_52",
+                  "L_4",
+                  "R_MBelt",
+                  "R_lg",
+                  "L_3b"
+)
+
+df_plot <- cbind(
+  Age_Cog = non_linear_shape$Age_Cog, 
+  R_52 = fitted_df[[1]],
+  L_4 = fitted_df[[2]], 
+  R_MBelt = fitted_df[[3]],
+  R_lg = fitted_df[[4]],
+  L_3b = fitted_df[[5]]
+) %>% 
+  as.data.frame() %>% 
+  pivot_longer(colnames(.)[2:ncol(.)], names_to = "Hub", values_to = "value") %>%
+  mutate(Hub = fct_relevel(Hub, region_order))  # Reorder by predefined levels
+
+df_plot %>% ggplot(aes(Age_Cog, value, color = Hub)) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 1) +
+  geom_jitter(height = 0.05, alpha = 0.025, size = 3) +
+  geom_smooth(linewidth = 2, method = "gam", formula = y ~ s(x, k = 3), alpha = .5) +
+  scale_x_continuous(breaks = c(18, seq(30, 80, 10), 88)) +
+  scale_y_continuous(breaks = seq(-0.5, 0.2, 0.1)) +
+  coord_cartesian(ylim = c(-0.5, 0.2),
+                  xlim = c(18, 88)) +
+  scale_color_brewer(palette = "Reds", direction = -1) +
+  theme_pubclean(base_size = 25) +
   theme(legend.position = "right") +
   labs(
     x = "Age (years)",
@@ -962,54 +1100,169 @@ df_plot %>% ggplot(aes(Age_Cog, value, color = Hub)) +
   )
 
 
-# Tables and Correlations with MNI coordinates ----
+ggsave("./GAM/sdi/plots/non_linear_shape_sdi_trajectory_positive.png")
 
-HCP_coords <- rio::import("../../ATLAS/HCPex_CAB_NP/HCP-MMP1_MNI_coord.csv")[, c(2, 4:5, 7, 10:13)] %>% as.data.frame()
-HCP_coords$region[HCP_coords$region == "H"] <- "Hipp"
-
-sign_results <- rio::import("./GAM/sdi/sdi_age_effect.csv")[,-1]
-results_prep <- sign_results %>% mutate(
-  new_label = gsub("\\.", "-", element),
-  LR = substring(element, 1, 1),
-  region = substring(new_label, 3)
+# Plot
+region_order <- c("R_9.46d",
+                  "R_6r",
+                  "R_9d",
+                  "R_PCV",
+                  "L_POS2"
 )
 
-HCP_composition <- rio::import("../data/atlas/Glasser360_RSN_composition.csv")[,2:3] %>% as.data.frame()
-colnames(HCP_composition) <- c("element", "network")
-results_merge <- left_join(results_prep, HCP_coords, by = c("region", "LR")) %>% 
-  left_join(., HCP_composition, by = "element")
+df_plot <- cbind(
+  Age_Cog = non_linear_shape$Age_Cog, 
+  R_9.46d = fitted_df[[7]],
+  R_6r = fitted_df[[8]],
+  R_9d = fitted_df[[9]],
+  R_PCV = fitted_df[[10]],
+  L_POS2 = fitted_df[[11]]
+) %>%
+  as.data.frame() %>% 
+  pivot_longer(colnames(.)[2:ncol(.)], names_to = "Hub", values_to = "value") %>%
+  mutate(Hub = fct_relevel(Hub, region_order))  # Reorder by predefined levels
 
-write.csv(results_merge %>% dplyr::filter(V2 != "u"), "./GAM/sdi/sdi_age_effect_for_ridgeline.csv")
-
-library(knitr)
-library(kableExtra)
-
-# Create and display the kable table
-table_html <- results_merge %>% head(15) %>% arrange(desc(signed_partial_R2)) %>% 
-  dplyr::select(element, Age_onset, Age_inflection, F_value, edf, signed_partial_R2, `P_value (FDR)`, cortex, network) %>%
-  kable(
-    format = "html",
-    digits = 2,
-    col.names = c("Region", "Age of onset\n (1st derivative)", "Age of inflection\n in the trajectory (2nd derivative)", "F (age)", "edf", "signed partial R2", "pFDR (q < 0.05)", "Location", "Network")
-  ) %>%
-  kable_styling(
-    bootstrap_options = c("striped", "hover", "condensed", "responsive")
-  ) %>%
-  add_header_above(c(" " = 1, "Age-related changes in SDI" = 8)) %>%
-  row_spec(0, bold = TRUE) %>%
-  print()
+df_plot %>% ggplot(aes(Age_Cog, value, color = Hub)) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 1) +
+  geom_jitter(height = 0.05, alpha = 0.025, size = 3) +
+  geom_smooth(linewidth = 2, method = "gam", formula = y ~ s(x, k = 3), alpha = .5) +
+  scale_x_continuous(breaks = c(18, seq(30, 80, 10), 88)) +
+  scale_y_continuous(breaks = seq(-0.5, 0.2, 0.1)) +
+  coord_cartesian(ylim = c(-0.5, 0.2),
+                  xlim = c(18, 88)) +
+  scale_color_brewer(palette = "Blues", direction = -1) +
+  theme_pubclean(base_size = 25) +
+  theme(legend.position = "right") +
+  labs(
+    x = "Age (years)",
+    y = ""
+  )
 
 
-# Gradient analysis
-# sdi <- rio::import("../Neurocognitive_analysis/dataset_for_pls_sdi.csv")[,18:377]
-# gradients <- RcppCNPy::npyLoad("../../SENECA_gradients/output/Glasser360/Glasser360_reference_grad_FC.npy") %>% 
-#   cbind(., element = colnames(sdi)) %>% as.data.frame() %>% 
-#   left_join(., sign_results, by = "element")
-# gradients[is.na(gradients)] <- 0
-# 
-# source("../code/spin_tests/perm.sphere.p.R")
-# perm.id <- readRDS("../code/spin_tests//perm.id.rds")
-# x <- gradients$signed_partial_R2
-# perm.sphere.p(x, as.numeric(gradients$V1.x), perm.id = perm.id, corr.type = "spearman")
-# perm.sphere.p(x, as.numeric(gradients$V2.x), perm.id = perm.id, corr.type = "spearman")
-# perm.sphere.p(x, as.numeric(gradients$V3), perm.id = perm.id, corr.type = "spearman")
+ggsave("./GAM/sdi/plots/non_linear_shape_sdi_trajectory_negative.png")
+
+# Examine the linear trajectories ----
+sign_results <- rio::import("./GAM/sdi/sdi_age_effect.csv")[,-1]
+sign_results[is.na(sign_results)] <- 0
+sign_results$cluster <- ifelse(sign_results$V2 == "u", "u", 
+                               ifelse(sign_results$Age_inflection > 0 | sign_results$Age_onset >= 45, 1, -1)
+) # U-shaped, 1 = Non-linear, -1 = Linear
+
+linear_shape <- cbind(
+  final_sdi_df[, 1:16],
+  final_sdi_df %>% dplyr::select(any_of((sign_results %>% dplyr::filter(cluster == -1))$element))
+)
+
+# Fit GAM to each region SDI across the lifespan
+results <- data.frame(
+  element = character(),
+  F_value = numeric(),
+  edf = numeric(),
+  P_value = numeric(),
+  partial_R2 = numeric(),
+  stringsAsFactors = FALSE
+)
+
+lapply(X = seq(dim(linear_shape)[2] - 16), FUN = fit_gam, ignore_no_first_col = 16, dataset = linear_shape)
+results["P_value (FDR)"] <- p.adjust(results[, 4], method = "fdr")
+results <- results %>% dplyr::filter(results$`P_value (FDR)` < .05,
+                                     results$partial_R2>.01)
+
+sign <- list() # for the sign of the trajectory
+ushape <- list()
+fitted_df <- list()
+derv_save <- list()
+age_of_onset <- list() # for the onset of the 1st_deriv
+age_of_inflection <- list() # for the max of the 2nd_derv
+lapply(
+  X = seq(dim(results)[1]),
+  FUN = main_plotting_function,
+  ignore_no_first_col = 16,
+  dataset = linear_shape,
+  save_dir = "GAM/sdi/plots/linear_shape",
+  save_label = "sdi"
+)
+
+sign_unlisted <- do.call(rbind, sign) %>% as.data.frame()
+ushape_unlisted <- do.call(rbind, ushape) %>% as.data.frame()
+age_of_onset_unlisted <- do.call(rbind, age_of_onset) %>% as.data.frame()
+age_of_inflection_unlisted <- do.call(rbind, age_of_inflection) %>% as.data.frame()
+sign_results <- results %>% cbind(., V1 = sign_unlisted$V1, V2 = ushape_unlisted$V1, Age_onset = age_of_onset_unlisted$Age_Cog, Age_inflection = age_of_inflection_unlisted$Age_Cog) %>%
+  mutate(signed_partial_R2 = partial_R2*V1)
+
+# Plot
+region_order <- c("L_V3CD",
+                  "L_AAIC",
+                  "L_V4",
+                  "R_p24",
+                  "L_Pir"
+)
+
+df_plot <- cbind(
+  Age_Cog = non_linear_shape$Age_Cog, 
+  L_V3CD = fitted_df[[1]],
+  L_AAIC = fitted_df[[2]], 
+  L_V4 = fitted_df[[3]],
+  R_p24 = fitted_df[[4]],
+  L_Pir = fitted_df[[5]]
+) %>% 
+  as.data.frame() %>% 
+  pivot_longer(colnames(.)[2:ncol(.)], names_to = "Hub", values_to = "value") %>%
+  mutate(Hub = fct_relevel(Hub, region_order))  # Reorder by predefined levels
+
+df_plot %>% ggplot(aes(Age_Cog, value, color = Hub)) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 1) +
+  geom_jitter(height = 0.05, alpha = 0.025, size = 3) +
+  geom_smooth(linewidth = 2, method = "gam", formula = y ~ s(x, k = 3), alpha = .5) +
+  scale_x_continuous(breaks = c(18, seq(30, 80, 10), 88)) +
+  scale_y_continuous(breaks = seq(-0.8, 0.6, 0.1)) +
+  coord_cartesian(ylim = c(-0.8, 0.6),
+                  xlim = c(18, 88)) +
+  scale_color_brewer(palette = "Reds", direction = -1) +
+  theme_pubclean(base_size = 25) +
+  theme(legend.position = "right") +
+  labs(
+    x = "Age (years)",
+    y = ""
+  )
+
+ggsave("./GAM/sdi/plots/linear_shape_sdi_trajectory_positive.png")
+
+# Plot
+region_order <- c("R_23d",
+                  "R_6a",
+                  "L_7AL",
+                  "L_PGp",
+                  "R_31a"
+)
+
+df_plot <- cbind(
+  Age_Cog = non_linear_shape$Age_Cog, 
+  R_23d = fitted_df[[8]],
+  R_6a = fitted_df[[11]], 
+  L_7AL = fitted_df[[14]],
+  L_PGp = fitted_df[[15]],
+  R_31a = fitted_df[[16]]
+) %>% 
+  as.data.frame() %>% 
+  pivot_longer(colnames(.)[2:ncol(.)], names_to = "Hub", values_to = "value") %>%
+  mutate(Hub = fct_relevel(Hub, region_order))  # Reorder by predefined levels
+
+df_plot %>% ggplot(aes(Age_Cog, value, color = Hub)) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 1) +
+  geom_jitter(height = 0.05, alpha = 0.025, size = 3) +
+  geom_smooth(linewidth = 2, method = "gam", formula = y ~ s(x, k = 3), alpha = .5) +
+  scale_x_continuous(breaks = c(18, seq(30, 80, 10), 88)) +
+  scale_y_continuous(breaks = seq(-0.8, 0.6, 0.1)) +
+  coord_cartesian(ylim = c(-0.8, 0.6),
+                  xlim = c(18, 88)) +
+  scale_color_brewer(palette = "Blues", direction = -1) +
+  theme_pubclean(base_size = 25) +
+  theme(legend.position = "right") +
+  labs(
+    x = "Age (years)",
+    y = ""
+  )
+
+
+ggsave("./GAM/sdi/plots/linear_shape_sdi_trajectory_negative.png")
